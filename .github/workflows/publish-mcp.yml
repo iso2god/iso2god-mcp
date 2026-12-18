@@ -1,0 +1,39 @@
+name: Publish to MCP Registry
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Test
+        run: npm test
+      - name: Publish to npm
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Install mcp-publisher
+        env:
+          MCP_PUBLISHER_VERSION: "v1.7.9"
+        run: |
+          archive="mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fL "${base}/${archive}" -o "${archive}"
+          curl -fL "${base}/${archive}.sigstore.json" -o "${archive}.sigstore.json"
+          curl -fL https://github.com/sigstore/cosign/releases/download/v3.0.6/cosign-linux-amd64 -o cosign
+          chmod +x cosign
+          ./cosign verify-blob "${archive}" --bundle "${archive}.sigstore.json" --certificate-identity-regexp 'https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/v.*' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
+          tar xzf "${archive}" mcp-publisher
+      - name: Authenticate to MCP Registry
+        run: ./mcp-publisher login github-oidc
+      - name: Publish server to MCP Registry
+        run: ./mcp-publisher publish
