@@ -17,10 +17,16 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       - name: Test
         run: npm test
-      - name: Publish to npm
-        run: npm publish --provenance --access public
+      - name: Publish to npm if needed
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "iso2god-mcp@${version}" version >/dev/null 2>&1; then
+            echo "iso2god-mcp@${version} already published, skipping npm publish"
+          else
+            npm publish --provenance --access public
+          fi
       - name: Install mcp-publisher
         env:
           MCP_PUBLISHER_VERSION: "v1.7.9"
@@ -36,4 +42,12 @@ jobs:
       - name: Authenticate to MCP Registry
         run: ./mcp-publisher login github-oidc
       - name: Publish server to MCP Registry
-        run: ./mcp-publisher publish
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if ./mcp-publisher publish; then
+              exit 0
+            fi
+            echo "Publish attempt ${attempt} failed, waiting 30 seconds"
+            sleep 30
+          done
+          exit 1
